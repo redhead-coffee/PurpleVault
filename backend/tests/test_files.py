@@ -40,3 +40,26 @@ def test_upload_file(client):
 
     stored_file = main.STORAGE_DIR / uploaded["id"]
     assert stored_file.read_bytes() == content
+
+
+def test_download_file(client):
+    content = b"Hello PurpleVault"
+
+    upload = client.post(
+        "/api/files",
+        files={"file": ("sample.txt", content, "text/plain")},
+    )
+
+    assert upload.status_code == 201
+
+    file_id = upload.json()["id"]
+    response = client.get(f"/api/files/{file_id}/download")
+
+    assert response.status_code == 200
+    assert response.content == content
+
+
+def test_download_missing_file(client):
+    response = client.get("/api/files/nonexistent/download")
+
+    assert response.status_code == 404

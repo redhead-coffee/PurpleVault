@@ -3,6 +3,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
 
+from fastapi.responses import FileResponse
+
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -82,3 +84,29 @@ async def upload_file(file: UploadFile = File(...)):
         "size_bytes": len(content),
         "created_at": created_at,
     }
+
+
+@app.get("/api/files/{file_id}/download")
+def download_file(file_id: str):
+    connection = get_connection()
+    try:
+        row = connection.execute(
+            "SELECT id FROM files WHERE id = ?",
+            (file_id,),
+        ).fetchone()
+    finally:
+        connection.close()
+
+    if row is None:
+        raise HTTPException(status_code=404, detail="File not found")
+
+    file_path = STORAGE_DIR / row["id"]
+
+    if not file_path.is_file():
+        raise HTTPException(status_code=404, detail="File not found")
+
+    return FileResponse(
+        path=file_path,
+        media_type="application/octet-stream",
+        filename=f"{row['id']}.bin",
+    )
