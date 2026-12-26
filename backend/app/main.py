@@ -26,7 +26,7 @@ app = FastAPI(title="PurpleVault API", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:5173"],
-    allow_methods=["GET", "POST"],
+    allow_methods=["GET", "POST", "DELETE"],
     allow_headers=["*"],
 )
 
@@ -110,3 +110,27 @@ def download_file(file_id: str):
         media_type="application/octet-stream",
         filename=f"{row['id']}.bin",
     )
+
+@app.delete("/api/files/{file_id}", status_code=204)
+def delete_file(file_id: str):
+    connection = get_connection()
+
+    try:
+        row = connection.execute(
+            "SELECT id FROM files WHERE id = ?",
+            (file_id,),
+        ).fetchone()
+
+        if row is None:
+            raise HTTPException(status_code=404, detail="File not found")
+
+        file_path = STORAGE_DIR / row["id"]
+        file_path.unlink(missing_ok=True)
+
+        connection.execute(
+            "DELETE FROM files WHERE id = ?",
+            (file_id,),
+        )
+        connection.commit()
+    finally:
+        connection.close()

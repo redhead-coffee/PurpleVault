@@ -22,36 +22,26 @@ def test_list_files(client):
 
 def test_upload_file(client):
     content = b"Hello PurpleVault"
-
     response = client.post(
         "/api/files",
         files={"file": ("sample.txt", content, "text/plain")},
     )
 
     assert response.status_code == 201
-
     uploaded = response.json()
     assert uploaded["size_bytes"] == len(content)
-
-    listing = client.get("/api/files")
-
-    assert listing.status_code == 200
-    assert listing.json()["files"] == [uploaded]
-
-    stored_file = main.STORAGE_DIR / uploaded["id"]
-    assert stored_file.read_bytes() == content
+    assert client.get("/api/files").json()["files"] == [uploaded]
+    assert (main.STORAGE_DIR / uploaded["id"]).read_bytes() == content
 
 
 def test_download_file(client):
     content = b"Hello PurpleVault"
-
     upload = client.post(
         "/api/files",
         files={"file": ("sample.txt", content, "text/plain")},
     )
 
     assert upload.status_code == 201
-
     file_id = upload.json()["id"]
     response = client.get(f"/api/files/{file_id}/download")
 
@@ -61,5 +51,28 @@ def test_download_file(client):
 
 def test_download_missing_file(client):
     response = client.get("/api/files/nonexistent/download")
+
+    assert response.status_code == 404
+
+
+def test_delete_file(client):
+    upload = client.post(
+        "/api/files",
+        files={"file": ("sample.txt", b"Hello PurpleVault", "text/plain")},
+    )
+
+    assert upload.status_code == 201
+    file_id = upload.json()["id"]
+
+    response = client.delete(f"/api/files/{file_id}")
+
+    assert response.status_code == 204
+    assert not (main.STORAGE_DIR / file_id).exists()
+    assert client.get("/api/files").json()["files"] == []
+    assert client.get(f"/api/files/{file_id}/download").status_code == 404
+
+
+def test_delete_missing_file(client):
+    response = client.delete("/api/files/nonexistent")
 
     assert response.status_code == 404
