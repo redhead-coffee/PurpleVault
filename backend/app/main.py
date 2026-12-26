@@ -1,14 +1,21 @@
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
+from pathlib import Path
+from uuid import uuid4
 
-from fastapi import FastAPI
+from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.database import get_connection, init_db
+
+STORAGE_DIR = Path(__file__).resolve().parent.parent / "storage"
+MAX_FILE_SIZE = 5 * 1024 * 1024
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db()
+    STORAGE_DIR.mkdir(parents=True, exist_ok=True)
     yield
 
 
@@ -17,7 +24,7 @@ app = FastAPI(title="PurpleVault API", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:5173"],
-    allow_methods=["GET"],
+    allow_methods=["GET", "POST"],
     allow_headers=["*"],
 )
 
@@ -38,3 +45,40 @@ def list_files():
         return {"files": [dict(row) for row in rows]}
     finally:
         connection.close()
+
+
+@app.post("/api/files", status_code=201)
+async def upload_file(file: UploadFile = File(...)):
+    try:
+        content = await file.read(MAX_FILE_SIZE + 1)
+    finally:
+        await file.close()
+
+    if len(content) > MAX_FILE_SIZE:
+        raise HTTPException(status_code=413, detail="File exceeds 5 MB")
+
+    file_id = str(uuid4())
+    created_at = datetime.now(timezone.utc).isoformat()
+    file_path = STORAGE_DIR / file_id
+
+    connection = get_connection()
+    try:
+        file_path.write_bytes(content)
+        connection.execute(
+            "INSERT INTO files (id, size_bytes, created_at) "
+            "VALUES (?, ?, ?)",
+            (file_id, len(content), created_at),
+        )
+        connection.commit()
+    except Exception:
+        connection.rollback()
+        file_path.unlink(missing_ok=True)
+        raise
+    finally:
+        connection.close()
+
+    return {
+        "id": file_id,
+        "size_bytes": len(content),
+        "created_at": created_at,
+    }
