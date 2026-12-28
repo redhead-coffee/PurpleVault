@@ -354,3 +354,104 @@
     height: 31px;
   }
 }
+
+/* Drag-and-drop interaction */
+
+.upload-section {
+  transition: border-color 0.2s, background 0.2s, transform 0.2s;
+}
+
+.upload-section.drag-active {
+  border: 2px dashed var(--accent);
+  background: var(--accent-soft);
+  transform: scale(1.01);
+}
+
+.upload-section.drag-active .upload-icon {
+  background: var(--accent);
+  color: white;
+}
+
+/* Upload progress indicator */
+
+.upload-progress {
+  width: 100%;
+  max-width: 260px;
+  height: 5px;
+  margin-top: 20px;
+  overflow: hidden;
+  border-radius: 10px;
+  background: var(--border);
+}
+
+.upload-progress-bar {
+  width: 35%;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+  animation: upload-indeterminate 1.2s ease-in-out infinite;
+}
+
+@keyframes upload-indeterminate {
+  0% {
+    transform: translateX(-110%);
+  }
+
+  100% {
+    transform: translateX(300%);
+  }
+}
+
+/* File type indicators */
+
+.file-icon {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: -0.3px;
+}
+
+.file-pdf {
+  background: #fee2e2;
+  color: #dc2626;
+}
+
+.file-image {
+  background: #dbeafe;
+  color: #2563eb;
+}
+
+.file-document {
+  background: #e0e7ff;
+  color: #4338ca;
+}
+
+.file-spreadsheet {
+  background: #dcfce7;
+  color: #15803d;
+}
+
+.file-archive {
+  background: #fef3c7;
+  color: #b45309;
+}
+
+.file-text {
+  background: #f3e8ff;
+  color: #9333ea;
+}
+
+.file-generic {
+  background: #f1f5f9;
+  color: #475569;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .upload-progress-bar {
+    animation: none;
+    width: 100%;
+  }
+
+  .upload-section {
+    transition: none;
+  }
+}

@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import "./App.css";
 
 const API_BASE_URL = "http://127.0.0.1:8001";
+const MAX_FILE_SIZE = 5 * 1024 * 1024;
 
 interface VaultFile {
   id: string;
@@ -28,18 +29,49 @@ function formatDate(date: string): string {
     : parsed.toLocaleString();
 }
 
+function getFileType(filename: string): { label: string; className: string } {
+  const extension = filename.split(".").pop()?.toLowerCase();
+
+  if (extension === "pdf") {
+    return { label: "PDF", className: "file-pdf" };
+  }
+
+  if (["png", "jpg", "jpeg", "gif", "webp", "svg"].includes(extension ?? "")) {
+    return { label: "IMG", className: "file-image" };
+  }
+
+  if (["doc", "docx", "odt"].includes(extension ?? "")) {
+    return { label: "DOC", className: "file-document" };
+  }
+
+  if (["xls", "xlsx", "csv"].includes(extension ?? "")) {
+    return { label: "XLS", className: "file-spreadsheet" };
+  }
+
+  if (["zip", "rar", "7z", "tar", "gz"].includes(extension ?? "")) {
+    return { label: "ZIP", className: "file-archive" };
+  }
+
+  if (["txt", "md", "log"].includes(extension ?? "")) {
+    return { label: "TXT", className: "file-text" };
+  }
+
+  return { label: "FILE", className: "file-generic" };
+}
+
 function App() {
   const [files, setFiles] = useState<VaultFile[]>([]);
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
+  const [isDragging, setIsDragging] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const dragCounterRef = useRef(0);
 
   async function fetchFiles() {
     try {
-
       const response = await fetch(`${API_BASE_URL}/api/files`);
 
       if (!response.ok) {
@@ -56,58 +88,54 @@ function App() {
   }
 
   useEffect(() => {
-  let cancelled = false;
+    let cancelled = false;
 
-  async function loadFiles() {
-    try {
-      const response = await fetch(`${API_BASE_URL}/api/files`);
+    async function loadFiles() {
+      try {
+        const response = await fetch(`${API_BASE_URL}/api/files`);
 
-      if (!response.ok) {
-        throw new Error("Unable to retrieve files.");
-      }
+        if (!response.ok) {
+          throw new Error("Unable to retrieve files.");
+        }
 
-      const data: FilesResponse = await response.json();
+        const data: FilesResponse = await response.json();
 
-      if (!cancelled) {
-        setFiles(data.files);
-      }
-    } catch {
-      if (!cancelled) {
-        setError("Could not connect to PurpleVault backend.");
-      }
-    } finally {
-      if (!cancelled) {
-        setLoading(false);
+        if (!cancelled) {
+          setFiles(data.files);
+        }
+      } catch {
+        if (!cancelled) {
+          setError("Could not connect to PurpleVault backend.");
+        }
+      } finally {
+        if (!cancelled) {
+          setLoading(false);
+        }
       }
     }
-  }
 
-  void loadFiles();
+    void loadFiles();
 
-  return () => {
-    cancelled = true;
-  };
-}, []);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
-  async function handleUpload(
-    event: React.ChangeEvent<HTMLInputElement>
-  ) {
-    const selectedFile = event.target.files?.[0];
+  async function uploadFile(file: File) {
+    if (uploading) return;
 
-    if (!selectedFile) return;
-
-    if (selectedFile.size > 5 * 1024 * 1024) {
+    if (file.size > MAX_FILE_SIZE) {
       setError("File exceeds the 5 MB upload limit.");
-      event.target.value = "";
+      setMessage("");
       return;
     }
-
-    const formData = new FormData();
-    formData.append("file", selectedFile);
 
     setUploading(true);
     setError("");
     setMessage("");
+
+    const formData = new FormData();
+    formData.append("file", file);
 
     try {
       const response = await fetch(`${API_BASE_URL}/api/files`, {
@@ -116,17 +144,73 @@ function App() {
       });
 
       if (!response.ok) {
-        throw new Error("Upload failed.");
+        const detail = await response.text();
+        throw new Error(detail || "Upload failed.");
       }
 
-      setMessage("File uploaded successfully.");
+      setMessage(`${file.name} uploaded successfully.`);
       await fetchFiles();
     } catch {
-      setError("File upload failed. Please try again.");
+      setError(`Could not upload ${file.name}. Please try again.`);
     } finally {
       setUploading(false);
-      event.target.value = "";
     }
+  }
+
+  function handleFileSelection(
+    event: React.ChangeEvent<HTMLInputElement>
+  ) {
+    const selectedFile = event.target.files?.[0];
+
+    if (selectedFile) {
+      void uploadFile(selectedFile);
+    }
+
+    event.target.value = "";
+  }
+
+  function handleDragEnter(event: React.DragEvent<HTMLElement>) {
+    event.preventDefault();
+    event.stopPropagation();
+
+    dragCounterRef.current += 1;
+    setIsDragging(true);
+  }
+
+  function handleDragLeave(event: React.DragEvent<HTMLElement>) {
+    event.preventDefault();
+    event.stopPropagation();
+
+    dragCounterRef.current -= 1;
+
+    if (dragCounterRef.current <= 0) {
+      dragCounterRef.current = 0;
+      setIsDragging(false);
+    }
+  }
+
+  function handleDragOver(event: React.DragEvent<HTMLElement>) {
+    event.preventDefault();
+    event.stopPropagation();
+  }
+
+  function handleDrop(event: React.DragEvent<HTMLElement>) {
+    event.preventDefault();
+    event.stopPropagation();
+
+    dragCounterRef.current = 0;
+    setIsDragging(false);
+
+    const droppedFile = event.dataTransfer.files?.[0];
+
+    if (!droppedFile) return;
+
+    if (event.dataTransfer.files.length > 1) {
+      setError("Please upload one file at a time.");
+      return;
+    }
+
+    void uploadFile(droppedFile);
   }
 
   async function handleDownload(file: VaultFile) {
@@ -151,7 +235,7 @@ function App() {
       link.click();
       link.remove();
 
-      URL.revokeObjectURL(url);
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch {
       setError(`Could not download ${file.filename}.`);
     }
@@ -206,11 +290,24 @@ function App() {
         </p>
       </section>
 
-      <section className="upload-section">
-        <div className="upload-icon">↑</div>
+      <section
+        className={`upload-section ${isDragging ? "drag-active" : ""}`}
+        onDragEnter={handleDragEnter}
+        onDragLeave={handleDragLeave}
+        onDragOver={handleDragOver}
+        onDrop={handleDrop}
+      >
+        <div className="upload-icon">
+          {isDragging ? "↓" : "↑"}
+        </div>
 
-        <h2>Upload your files</h2>
-        <p>Choose a file from your device to get started.</p>
+        <h2>{isDragging ? "Drop your file here" : "Upload your files"}</h2>
+
+        <p>
+          {isDragging
+            ? "Release to start uploading."
+            : "Drag and drop a file here, or browse your device."}
+        </p>
 
         <button
           className="primary-button"
@@ -224,10 +321,18 @@ function App() {
           ref={fileInputRef}
           type="file"
           hidden
-          onChange={handleUpload}
+          onChange={handleFileSelection}
         />
 
-        <span className="upload-hint">Maximum file size: 5 MB</span>
+        <span className="upload-hint">
+          Maximum file size: 5 MB · One file at a time
+        </span>
+
+        {uploading && (
+          <div className="upload-progress">
+            <div className="upload-progress-bar" />
+          </div>
+        )}
       </section>
 
       {error && <div className="alert error-alert">{error}</div>}
@@ -261,39 +366,45 @@ function App() {
           </div>
         ) : (
           <div className="file-list">
-            {files.map((file) => (
-              <article className="file-item" key={file.id}>
-                <div className="file-icon">▤</div>
+            {files.map((file) => {
+              const type = getFileType(file.filename);
 
-                <div className="file-info">
-                  <h3 title={file.filename}>{file.filename}</h3>
-                  <p>
-                    {formatSize(file.size_bytes)} ·{" "}
-                    {formatDate(file.created_at)}
-                  </p>
-                </div>
+              return (
+                <article className="file-item" key={file.id}>
+                  <div className={`file-icon ${type.className}`}>
+                    {type.label}
+                  </div>
 
-                <div className="file-actions">
-                  <button
-                    className="icon-button"
-                    title="Download"
-                    aria-label={`Download ${file.filename}`}
-                    onClick={() => void handleDownload(file)}
-                  >
-                    ↓
-                  </button>
+                  <div className="file-info">
+                    <h3 title={file.filename}>{file.filename}</h3>
+                    <p>
+                      {formatSize(file.size_bytes)} ·{" "}
+                      {formatDate(file.created_at)}
+                    </p>
+                  </div>
 
-                  <button
-                    className="icon-button delete-button"
-                    title="Delete"
-                    aria-label={`Delete ${file.filename}`}
-                    onClick={() => void handleDelete(file)}
-                  >
-                    ×
-                  </button>
-                </div>
-              </article>
-            ))}
+                  <div className="file-actions">
+                    <button
+                      className="icon-button"
+                      title="Download"
+                      aria-label={`Download ${file.filename}`}
+                      onClick={() => void handleDownload(file)}
+                    >
+                      ↓
+                    </button>
+
+                    <button
+                      className="icon-button delete-button"
+                      title="Delete"
+                      aria-label={`Delete ${file.filename}`}
+                      onClick={() => void handleDelete(file)}
+                    >
+                      ×
+                    </button>
+                  </div>
+                </article>
+              );
+            })}
           </div>
         )}
       </section>

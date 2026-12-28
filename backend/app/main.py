@@ -41,7 +41,7 @@ def list_files():
     connection = get_connection()
     try:
         rows = connection.execute(
-            "SELECT id, size_bytes, created_at FROM files "
+            "SELECT id, filename, size_bytes, created_at FROM files "
             "ORDER BY created_at DESC"
         ).fetchall()
         return {"files": [dict(row) for row in rows]}
@@ -49,8 +49,15 @@ def list_files():
         connection.close()
 
 
+
 @app.post("/api/files", status_code=201)
 async def upload_file(file: UploadFile = File(...)):
+    original_filename = (file.filename or "").replace("\\", "/")
+    filename = original_filename.split("/")[-1].strip()
+
+    if not filename:
+        filename = "unnamed-file"
+
     try:
         content = await file.read(MAX_FILE_SIZE + 1)
     finally:
@@ -66,10 +73,11 @@ async def upload_file(file: UploadFile = File(...)):
     connection = get_connection()
     try:
         file_path.write_bytes(content)
+
         connection.execute(
-            "INSERT INTO files (id, size_bytes, created_at) "
-            "VALUES (?, ?, ?)",
-            (file_id, len(content), created_at),
+            "INSERT INTO files (id, filename, size_bytes, created_at) "
+            "VALUES (?, ?, ?, ?)",
+            (file_id, filename, len(content), created_at),
         )
         connection.commit()
     except Exception:
@@ -81,6 +89,7 @@ async def upload_file(file: UploadFile = File(...)):
 
     return {
         "id": file_id,
+        "filename": filename,
         "size_bytes": len(content),
         "created_at": created_at,
     }
@@ -91,7 +100,7 @@ def download_file(file_id: str):
     connection = get_connection()
     try:
         row = connection.execute(
-            "SELECT id FROM files WHERE id = ?",
+            "SELECT id, filename FROM files WHERE id = ?",
             (file_id,),
         ).fetchone()
     finally:
@@ -106,10 +115,10 @@ def download_file(file_id: str):
         raise HTTPException(status_code=404, detail="File not found")
 
     return FileResponse(
-        path=file_path,
-        media_type="application/octet-stream",
-        filename=f"{row['id']}.bin",
-    )
+    path=file_path,
+    media_type="application/octet-stream",
+    filename=row["filename"],
+)
 
 @app.delete("/api/files/{file_id}", status_code=204)
 def delete_file(file_id: str):
