@@ -39,7 +39,6 @@ function App() {
 
   async function fetchFiles() {
     try {
-      setError("");
 
       const response = await fetch(`${API_BASE_URL}/api/files`);
 
@@ -57,8 +56,38 @@ function App() {
   }
 
   useEffect(() => {
-    void fetchFiles();
-  }, []);
+  let cancelled = false;
+
+  async function loadFiles() {
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/files`);
+
+      if (!response.ok) {
+        throw new Error("Unable to retrieve files.");
+      }
+
+      const data: FilesResponse = await response.json();
+
+      if (!cancelled) {
+        setFiles(data.files);
+      }
+    } catch {
+      if (!cancelled) {
+        setError("Could not connect to PurpleVault backend.");
+      }
+    } finally {
+      if (!cancelled) {
+        setLoading(false);
+      }
+    }
+  }
+
+  void loadFiles();
+
+  return () => {
+    cancelled = true;
+  };
+}, []);
 
   async function handleUpload(
     event: React.ChangeEvent<HTMLInputElement>
