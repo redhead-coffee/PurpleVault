@@ -10,6 +10,8 @@ interface VaultFile {
   filename: string;
   size_bytes: number;
   created_at: string;
+  extension: string;
+  category: string;
 }
 
 interface FilesResponse {
@@ -61,6 +63,10 @@ function getFileType(filename: string): { label: string; className: string } {
 
 function App() {
   const [files, setFiles] = useState<VaultFile[]>([]);
+  const [search, setSearch] = useState("");
+  const [category, setCategory] = useState("All");
+  const [sort, setSort] = useState("date_newest");
+
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
@@ -71,55 +77,74 @@ function App() {
   const dragCounterRef = useRef(0);
 
   async function fetchFiles() {
+  try {
+    const params = new URLSearchParams({
+      search,
+      category,
+      sort,
+    });
+
+    const response = await fetch(
+      `${API_BASE_URL}/api/files?${params.toString()}`
+    );
+
+    if (!response.ok) {
+      throw new Error("Unable to retrieve files.");
+    }
+
+    const data: FilesResponse = await response.json();
+    setFiles(data.files);
+  } catch {
+    setError("Could not connect to PurpleVault backend.");
+  } finally {
+    setLoading(false);
+  }
+}
+
+  useEffect(() => {
+  let cancelled = false;
+
+  async function loadFiles() {
+    setLoading(true);
+
     try {
-      const response = await fetch(`${API_BASE_URL}/api/files`);
+      const params = new URLSearchParams({
+        search,
+        category,
+        sort,
+      });
+
+      const response = await fetch(
+        `${API_BASE_URL}/api/files?${params.toString()}`
+      );
 
       if (!response.ok) {
         throw new Error("Unable to retrieve files.");
       }
 
       const data: FilesResponse = await response.json();
-      setFiles(data.files);
+
+      if (!cancelled) {
+        setFiles(data.files);
+        setError("");
+      }
     } catch {
-      setError("Could not connect to PurpleVault backend.");
+      if (!cancelled) {
+        setError("Could not connect to PurpleVault backend.");
+      }
     } finally {
-      setLoading(false);
+      if (!cancelled) {
+        setLoading(false);
+      }
     }
   }
 
-  useEffect(() => {
-    let cancelled = false;
+  void loadFiles();
 
-    async function loadFiles() {
-      try {
-        const response = await fetch(`${API_BASE_URL}/api/files`);
-
-        if (!response.ok) {
-          throw new Error("Unable to retrieve files.");
-        }
-
-        const data: FilesResponse = await response.json();
-
-        if (!cancelled) {
-          setFiles(data.files);
-        }
-      } catch {
-        if (!cancelled) {
-          setError("Could not connect to PurpleVault backend.");
-        }
-      } finally {
-        if (!cancelled) {
-          setLoading(false);
-        }
-      }
-    }
-
-    void loadFiles();
-
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  return () => {
+    cancelled = true;
+  };
+}, [search, category, sort]);
 
   async function uploadFile(file: File) {
     if (uploading) return;
@@ -344,6 +369,42 @@ function App() {
             <h2>Your files</h2>
             <p>{files.length} files stored</p>
           </div>
+      <div className="file-controls">
+  <input
+    type="search"
+    className="search-input"
+    placeholder="Search files by name..."
+    value={search}
+    onChange={(event) => setSearch(event.target.value)}
+  />
+
+  <select
+    className="filter-select"
+    value={category}
+    onChange={(event) => setCategory(event.target.value)}
+  >
+    <option value="All">All categories</option>
+    <option value="Documents">Documents</option>
+    <option value="Images">Images</option>
+    <option value="Spreadsheets">Spreadsheets</option>
+    <option value="Archives">Archives</option>
+    <option value="Text">Text</option>
+    <option value="Other">Other</option>
+  </select>
+
+  <select
+    className="filter-select"
+    value={sort}
+    onChange={(event) => setSort(event.target.value)}
+  >
+    <option value="date_newest">Newest first</option>
+    <option value="date_oldest">Oldest first</option>
+    <option value="name_asc">Name: A–Z</option>
+    <option value="name_desc">Name: Z–A</option>
+    <option value="size_largest">Largest first</option>
+    <option value="size_smallest">Smallest first</option>
+  </select>
+</div>
 
           <button
             className="refresh-button"
@@ -361,8 +422,17 @@ function App() {
         ) : files.length === 0 ? (
           <div className="empty-state">
             <div className="empty-icon">▤</div>
-            <h3>No files yet</h3>
-            <p>Your uploaded files will appear here.</p>
+            <h3>
+            {search || category !== "All"
+              ? "No matching files"
+              : "No files yet"}
+            </h3>
+
+            <p>
+            {search || category !== "All"
+              ? "Try changing your search or category filter."
+              : "Your uploaded files will appear here."}
+            </p>
           </div>
         ) : (
           <div className="file-list">
