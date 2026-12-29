@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import "./App.css";
 
-const API_BASE_URL = "http://127.0.0.1:8001";
+const API_BASE_URL = import.meta.env.VITE_API_URL || "http://127.0.0.1:8001";
 const MAX_FILE_SIZE = 5 * 1024 * 1024;
 
 interface VaultFile {
