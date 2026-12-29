@@ -3,15 +3,38 @@ from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
 
-from fastapi.responses import FileResponse
-
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
 
 from app.database import get_connection, init_db
 
 STORAGE_DIR = Path(__file__).resolve().parent.parent / "storage"
 MAX_FILE_SIZE = 5 * 1024 * 1024
+
+FILE_CATEGORIES = {
+    "Documents": {"pdf", "doc", "docx", "odt"},
+    "Images": {"png", "jpg", "jpeg", "gif", "webp", "svg"},
+    "Spreadsheets": {"xls", "xlsx", "csv"},
+    "Archives": {"zip", "rar", "7z", "tar", "gz"},
+    "Text": {"txt", "md", "log"},
+}
+
+
+def get_file_metadata(filename: str) -> dict:
+    extension = Path(filename).suffix.lower().lstrip(".")
+
+    category = "Other"
+
+    for category_name, extensions in FILE_CATEGORIES.items():
+        if extension in extensions:
+            category = category_name
+            break
+
+    return {
+        "extension": extension,
+        "category": category,
+    }
 
 
 @asynccontextmanager
@@ -37,14 +60,65 @@ def health():
 
 
 @app.get("/api/files")
-def list_files():
+def list_files(
+    search: str = Query(default="", max_length=255),
+    category: str = Query(default="All"),
+    sort: str = Query(default="date_newest"),
+):
+    valid_categories = {"All", "Other", *FILE_CATEGORIES.keys()}
+
+    valid_sorts = {
+        "name_asc",
+        "name_desc",
+        "date_newest",
+        "date_oldest",
+        "size_largest",
+        "size_smallest",
+    }
+
+    if category not in valid_categories:
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid file category",
+        )
+
+    if sort not in valid_sorts:
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid sort option",
+        )
+
+    sort_options = {
+        "name_asc": "filename COLLATE NOCASE ASC",
+        "name_desc": "filename COLLATE NOCASE DESC",
+        "date_newest": "created_at DESC",
+        "date_oldest": "created_at ASC",
+        "size_largest": "size_bytes DESC",
+        "size_smallest": "size_bytes ASC",
+    }
+
     connection = get_connection()
     try:
         rows = connection.execute(
-            "SELECT id, filename, size_bytes, created_at FROM files "
-            "ORDER BY created_at DESC"
+            f"""
+            SELECT id, filename, size_bytes, created_at
+            FROM files
+            WHERE filename LIKE ?
+            ORDER BY {sort_options[sort]}
+            """,
+            (f"%{search.strip()}%",),
         ).fetchall()
-        return {"files": [dict(row) for row in rows]}
+
+        files = []
+
+        for row in rows:
+            file_data = dict(row)
+            file_data.update(get_file_metadata(file_data["filename"]))
+
+            if category == "All" or file_data["category"] == category:
+                files.append(file_data)
+
+        return {"files": files}
     finally:
         connection.close()
 
@@ -92,6 +166,7 @@ async def upload_file(file: UploadFile = File(...)):
         "filename": filename,
         "size_bytes": len(content),
         "created_at": created_at,
+        **get_file_metadata(filename),
     }
 
 
